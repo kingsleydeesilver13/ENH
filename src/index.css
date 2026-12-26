@@ -1,0 +1,47 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Bricolage Grotesque", system-ui, -apple-system, sans-serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* Brand palette sampled directly from the official Exam Nest Hub (ENH) logo */
+  --color-enh-purple: #4b1d7a;
+  --color-enh-purple-dark: #351159;
+  --color-enh-purple-deep: #240b3e;
+  --color-enh-purple-soft: #f5f1fa;
+  --color-enh-purple-border: #e3d7f0;
+  --color-enh-ink: #12101a;
+  --color-enh-muted: #5a5468;
+  --color-enh-surface: #f8f7fa;
+  --color-enh-line: #e9e6ef;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-family: var(--font-sans);
+    color: var(--color-enh-ink);
+    background-color: #ffffff;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}

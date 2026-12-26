@@ -1,0 +1,6 @@
+{
+  "name": "Exam Nest Hub (ENH)",
+  "description": "Exam Nest Hub (ENH) — Trusted exam preparation, solved past questions, CBT practice, and academic support for WAEC, GCE, NECO, NABTEB, JAMB, POST-UTME, JUPEB, IJMB, and BECE in Nigeria.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

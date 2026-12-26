@@ -1,0 +1,164 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "An authorized administrator account bound to one of 5 numbered slots (1-2 Primary, 3-5 Secondary).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 1000 },
+        "role": { "type": "string", "enum": ["primary", "secondary"] },
+        "slot": { "type": "number" },
+        "addedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "slot", "addedBy", "createdAt", "updatedAt"]
+    },
+    "AdminSlot": {
+      "title": "AdminSlot",
+      "description": "Fixed seat reservation enforcing a hard limit of 5 admins total (slots 1-2 immutable Primary, slots 3-5 manageable Secondary).",
+      "type": "object",
+      "properties": {
+        "slot": { "type": "number" },
+        "role": { "type": "string", "enum": ["primary", "secondary"] },
+        "assignedEmail": { "type": "string", "format": "email", "maxLength": 200 },
+        "assignedUid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["invited", "active"] },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["slot", "role", "assignedEmail", "status", "updatedBy", "updatedAt"]
+    },
+    "Registration": {
+      "title": "Registration",
+      "description": "Publicly submitted student exam registration request containing contact PII.",
+      "type": "object",
+      "properties": {
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "phone": { "type": "string", "minLength": 7, "maxLength": 25 },
+        "examType": { "type": "string", "maxLength": 60 },
+        "state": { "type": "string", "maxLength": 60 },
+        "packageChoice": { "type": "string", "maxLength": 60 },
+        "status": { "type": "string", "enum": ["pending", "contacted", "enrolled", "archived"] },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fullName", "phone", "examType", "state", "status", "createdAt", "updatedAt"]
+    },
+    "Student": {
+      "title": "Student",
+      "description": "Enrolled student record managed by ENH administrators.",
+      "type": "object",
+      "properties": {
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 25 },
+        "examType": { "type": "string", "maxLength": 60 },
+        "state": { "type": "string", "maxLength": 60 },
+        "packageName": { "type": "string", "maxLength": 80 },
+        "enrollmentStatus": { "type": "string", "enum": ["active", "graduated", "paused"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fullName", "phone", "examType", "state", "enrollmentStatus", "createdAt", "updatedAt"]
+    },
+    "ExamMaterial": {
+      "title": "ExamMaterial",
+      "description": "Protected study resources, solved past questions, and CBT practice packs accessible to signed-in students and admins.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "examType": { "type": "string", "maxLength": 60 },
+        "subject": { "type": "string", "maxLength": 80 },
+        "category": { "type": "string", "enum": ["Past Questions", "Study Notes", "CBT Practice", "Syllabus Guide"] },
+        "year": { "type": "string", "maxLength": 20 },
+        "description": { "type": "string", "maxLength": 800 },
+        "fileUrl": { "type": "string", "maxLength": 1000 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "examType", "subject", "category", "description", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Testimony": {
+      "title": "Testimony",
+      "description": "Verified student success story displayed publicly on the ENH website.",
+      "type": "object",
+      "properties": {
+        "studentName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "examResult": { "type": "string", "maxLength": 80 },
+        "examType": { "type": "string", "maxLength": 40 },
+        "quote": { "type": "string", "minLength": 10, "maxLength": 600 },
+        "photoURL": { "type": "string", "maxLength": 1000 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentName", "examResult", "examType", "quote", "createdBy", "createdAt", "updatedAt"]
+    },
+    "PricingPackage": {
+      "title": "PricingPackage",
+      "description": "Editable pricing package card displayed on the public ENH site.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 80 },
+        "tagline": { "type": "string", "maxLength": 160 },
+        "price": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 10 },
+        "features": { "type": "array", "description": "Bounded list up to 12 strings." },
+        "highlighted": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "tagline", "price", "currency", "features", "highlighted", "sortOrder", "updatedBy", "updatedAt"]
+    },
+    "SiteConfig": {
+      "title": "SiteConfig",
+      "description": "Public site configuration including editable hero/about banners and contact details.",
+      "type": "object",
+      "properties": {
+        "heroHeadline": { "type": "string", "maxLength": 120 },
+        "heroSubtext": { "type": "string", "maxLength": 240 },
+        "heroBannerUrl": { "type": "string", "maxLength": 1000 },
+        "aboutBannerUrl": { "type": "string", "maxLength": 1000 },
+        "whatsappPrimary": { "type": "string", "maxLength": 30 },
+        "whatsappSecondary": { "type": "string", "maxLength": 30 },
+        "email": { "type": "string", "maxLength": 200 },
+        "location": { "type": "string", "maxLength": 200 },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["heroHeadline", "heroSubtext", "whatsappPrimary", "email", "location", "updatedBy", "updatedAt"]
+    },
+    "SubsidiaryWaitlist": {
+      "title": "SubsidiaryWaitlist",
+      "description": "Launch waitlist signup for Nessora Scents and Nessa Stire subsidiary brands.",
+      "type": "object",
+      "properties": {
+        "brand": { "type": "string", "enum": ["nessora-scents", "nessa-stire"] },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "contact": { "type": "string", "minLength": 5, "maxLength": 160 },
+        "note": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["brand", "name", "contact", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": { "schema": { "$ref": "#/entities/AdminUser" }, "description": "Active admin profiles bound to slots 1-5." },
+    "/adminSlots/{slotId}": { "schema": { "$ref": "#/entities/AdminSlot" }, "description": "Immutable-count 5-slot registry (1-2 Primary, 3-5 Secondary)." },
+    "/registrations/{regId}": { "schema": { "$ref": "#/entities/Registration" }, "description": "Student exam registrations (PII restricted to admins)." },
+    "/students/{studentId}": { "schema": { "$ref": "#/entities/Student" }, "description": "Enrolled student directory (admin only)." },
+    "/materials/{materialId}": { "schema": { "$ref": "#/entities/ExamMaterial" }, "description": "Protected study materials (signed-in users read, admins write)." },
+    "/testimonies/{testimonyId}": { "schema": { "$ref": "#/entities/Testimony" }, "description": "Public student testimonies (public read, admins write)." },
+    "/pricing/{packageId}": { "schema": { "$ref": "#/entities/PricingPackage" }, "description": "Public pricing packages (public read, admins write)." },
+    "/siteConfig/{configId}": { "schema": { "$ref": "#/entities/SiteConfig" }, "description": "Public site banners and contact info (public read, admins write)." },
+    "/subsidiaryWaitlist/{entryId}": { "schema": { "$ref": "#/entities/SubsidiaryWaitlist" }, "description": "Subsidiary launch waitlist (public create, admin read/delete)." }
+  }
+}

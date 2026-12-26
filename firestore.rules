@@ -1,0 +1,401 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Global hardened helper primitives
+    // ------------------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true && request.auth.token.email is string;
+    }
+
+    function isBootstrappedPrimaryEmail() {
+      return isEmailVerified() && request.auth.token.email.lower() == 'kingsleydeesilver@gmail.com';
+    }
+
+    function isPrimaryAdmin() {
+      return isBootstrappedPrimaryEmail() || (
+        isEmailVerified() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'primary'
+      );
+    }
+
+    function isAdmin() {
+      return isPrimaryAdmin() || (
+        isEmailVerified() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+        (
+          get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'primary' ||
+          get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'secondary'
+        )
+      );
+    }
+
+    function isValidOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidUrlString(val, maxLen) {
+      return val is string && val.size() <= maxLen && (val == '' || val.matches('^https://.*') || val.matches('^/assets/.*') || val.matches('^/src/assets/.*'));
+    }
+
+    function isValidStringList(listVal, maxItems) {
+      return listVal is list && listVal.size() <= maxItems && (listVal.size() == 0 || (listVal[0] is string && listVal[0].size() <= 160));
+    }
+
+    // ------------------------------------------------------------------
+    // Entity validation blueprints
+    // ------------------------------------------------------------------
+    function isValidAdminSlot(data, slotId) {
+      return data.keys().hasAll(['slot', 'role', 'assignedEmail', 'status', 'updatedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['slot', 'role', 'assignedEmail', 'assignedUid', 'displayName', 'status', 'updatedBy', 'updatedAt']) &&
+        slotId in ['1', '2', '3', '4', '5'] &&
+        data.slot is number &&
+        ((slotId == '1' && data.slot == 1 && data.role == 'primary') ||
+         (slotId == '2' && data.slot == 2 && data.role == 'primary') ||
+         (slotId == '3' && data.slot == 3 && data.role == 'secondary') ||
+         (slotId == '4' && data.slot == 4 && data.role == 'secondary') ||
+         (slotId == '5' && data.slot == 5 && data.role == 'secondary')) &&
+        data.assignedEmail is string && data.assignedEmail.size() >= 5 && data.assignedEmail.size() <= 200 &&
+        data.assignedEmail.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$') &&
+        isValidOptionalString(data, 'assignedUid', 128) &&
+        isValidOptionalString(data, 'displayName', 120) &&
+        data.status in ['invited', 'active'] &&
+        data.updatedBy is string && data.updatedBy.size() <= 128 &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidAdminUser(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'slot', 'addedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'role', 'slot', 'addedBy', 'createdAt', 'updatedAt']) &&
+        data.uid == uid &&
+        data.email is string && data.email.size() >= 5 && data.email.size() <= 200 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        (!('photoURL' in data) || isValidUrlString(data.photoURL, 1000)) &&
+        data.slot is number && data.slot >= 1 && data.slot <= 5 &&
+        (((data.slot == 1 || data.slot == 2) && data.role == 'primary') ||
+         ((data.slot == 3 || data.slot == 4 || data.slot == 5) && data.role == 'secondary')) &&
+        data.addedBy is string && data.addedBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidRegistration(data) {
+      return data.keys().hasAll(['fullName', 'phone', 'examType', 'state', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['fullName', 'phone', 'examType', 'state', 'packageChoice', 'status', 'notes', 'createdAt', 'updatedAt']) &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
+        data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 25 &&
+        data.examType is string && data.examType.size() >= 2 && data.examType.size() <= 60 &&
+        data.state is string && data.state.size() >= 2 && data.state.size() <= 60 &&
+        isValidOptionalString(data, 'packageChoice', 60) &&
+        isValidOptionalString(data, 'notes', 500) &&
+        data.status in ['pending', 'contacted', 'enrolled', 'archived'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidStudent(data) {
+      return data.keys().hasAll(['fullName', 'phone', 'examType', 'state', 'enrollmentStatus', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['fullName', 'email', 'phone', 'examType', 'state', 'packageName', 'enrollmentStatus', 'createdAt', 'updatedAt']) &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
+        isValidOptionalString(data, 'email', 200) &&
+        data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 25 &&
+        data.examType is string && data.examType.size() >= 2 && data.examType.size() <= 60 &&
+        data.state is string && data.state.size() >= 2 && data.state.size() <= 60 &&
+        isValidOptionalString(data, 'packageName', 80) &&
+        data.enrollmentStatus in ['active', 'graduated', 'paused'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidMaterial(data) {
+      return data.keys().hasAll(['title', 'examType', 'subject', 'category', 'description', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['title', 'examType', 'subject', 'category', 'year', 'description', 'fileUrl', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 160 &&
+        data.examType is string && data.examType.size() >= 2 && data.examType.size() <= 60 &&
+        data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 80 &&
+        data.category in ['Past Questions', 'Study Notes', 'CBT Practice', 'Syllabus Guide'] &&
+        isValidOptionalString(data, 'year', 20) &&
+        data.description is string && data.description.size() >= 2 && data.description.size() <= 800 &&
+        (!('fileUrl' in data) || isValidUrlString(data.fileUrl, 1000)) &&
+        data.createdBy is string && data.createdBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidTestimony(data) {
+      return data.keys().hasAll(['studentName', 'examResult', 'examType', 'quote', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['studentName', 'examResult', 'examType', 'quote', 'photoURL', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.studentName is string && data.studentName.size() >= 2 && data.studentName.size() <= 100 &&
+        data.examResult is string && data.examResult.size() >= 2 && data.examResult.size() <= 80 &&
+        data.examType is string && data.examType.size() >= 2 && data.examType.size() <= 40 &&
+        data.quote is string && data.quote.size() >= 10 && data.quote.size() <= 600 &&
+        (!('photoURL' in data) || isValidUrlString(data.photoURL, 1000)) &&
+        data.createdBy is string && data.createdBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidPricing(data) {
+      return data.keys().hasAll(['name', 'tagline', 'price', 'currency', 'features', 'highlighted', 'sortOrder', 'updatedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'tagline', 'price', 'currency', 'features', 'highlighted', 'sortOrder', 'updatedBy', 'updatedAt']) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+        data.tagline is string && data.tagline.size() >= 2 && data.tagline.size() <= 160 &&
+        data.price is number && data.price >= 0 && data.price <= 50000000 &&
+        data.currency is string && data.currency.size() >= 1 && data.currency.size() <= 10 &&
+        isValidStringList(data.features, 12) &&
+        data.highlighted is bool &&
+        data.sortOrder is number && data.sortOrder >= 1 && data.sortOrder <= 10 &&
+        data.updatedBy is string && data.updatedBy.size() <= 128 &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidSiteConfig(data) {
+      return data.keys().hasAll(['heroHeadline', 'heroSubtext', 'whatsappPrimary', 'email', 'location', 'updatedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['heroHeadline', 'heroSubtext', 'heroBannerUrl', 'aboutBannerUrl', 'whatsappPrimary', 'whatsappSecondary', 'email', 'location', 'updatedBy', 'updatedAt']) &&
+        data.heroHeadline is string && data.heroHeadline.size() >= 2 && data.heroHeadline.size() <= 120 &&
+        data.heroSubtext is string && data.heroSubtext.size() >= 2 && data.heroSubtext.size() <= 240 &&
+        (!('heroBannerUrl' in data) || isValidUrlString(data.heroBannerUrl, 1000)) &&
+        (!('aboutBannerUrl' in data) || isValidUrlString(data.aboutBannerUrl, 1000)) &&
+        data.whatsappPrimary is string && data.whatsappPrimary.size() >= 7 && data.whatsappPrimary.size() <= 30 &&
+        isValidOptionalString(data, 'whatsappSecondary', 30) &&
+        data.email is string && data.email.size() >= 5 && data.email.size() <= 200 &&
+        data.location is string && data.location.size() >= 2 && data.location.size() <= 200 &&
+        data.updatedBy is string && data.updatedBy.size() <= 128 &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidSubsidiaryWaitlist(data) {
+      return data.keys().hasAll(['brand', 'name', 'contact', 'createdAt']) &&
+        data.keys().hasOnly(['brand', 'name', 'contact', 'note', 'createdAt']) &&
+        data.brand in ['nessora-scents', 'nessa-stire'] &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+        data.contact is string && data.contact.size() >= 5 && data.contact.size() <= 160 &&
+        isValidOptionalString(data, 'note', 300) &&
+        data.createdAt == request.time;
+    }
+
+    // ------------------------------------------------------------------
+    // /adminSlots/{slotId} — Fixed 5-seat lock enforcing max 5 admins
+    // Slots 1 & 2 = Primary (NEVER deletable by anyone)
+    // Slots 3, 4, 5 = Secondary (managed exclusively by Primary Admins)
+    // ------------------------------------------------------------------
+    match /adminSlots/{slotId} {
+      allow get: if isValidId(slotId) && (
+        isAdmin() ||
+        (isEmailVerified() && resource != null && resource.data.assignedEmail.lower() == request.auth.token.email.lower())
+      );
+      allow list: if isAdmin();
+
+      allow create: if isValidId(slotId) &&
+        isValidAdminSlot(incoming(), slotId) &&
+        incoming().updatedBy == request.auth.uid && (
+          // Bootstrapped Primary Admin initializing slot 1 on first login
+          (slotId == '1' && isBootstrappedPrimaryEmail() && incoming().assignedEmail.lower() == request.auth.token.email.lower()) ||
+          // Primary Admin reserving slot 2 (second Primary) or slots 3-5 (Secondary)
+          (isPrimaryAdmin() && slotId in ['2', '3', '4', '5'])
+        );
+
+      allow update: if isValidAdminSlot(incoming(), slotId) &&
+        isValidId(slotId) &&
+        incoming().slot == existing().slot &&
+        incoming().role == existing().role && (
+          // Primary Admin updating details or reassigning Secondary slots
+          (isPrimaryAdmin() && slotId in ['3', '4', '5'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['assignedEmail', 'assignedUid', 'displayName', 'status', 'updatedBy', 'updatedAt'])) ||
+          // Primary Admin updating their own display name
+          (isPrimaryAdmin() && existing().assignedUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedBy', 'updatedAt'])) ||
+          // Invited admin activating their own pre-assigned slot
+          (isEmailVerified() &&
+            existing().assignedEmail.lower() == request.auth.token.email.lower() &&
+            incoming().assignedEmail == existing().assignedEmail &&
+            incoming().assignedUid == request.auth.uid &&
+            incoming().status == 'active' &&
+            incoming().updatedBy == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['assignedUid', 'displayName', 'status', 'updatedBy', 'updatedAt']))
+        );
+
+      // CRITICAL: Primary admin slots (1 and 2) can NEVER be deleted by anyone, including each other.
+      allow delete: if isValidId(slotId) &&
+        isPrimaryAdmin() &&
+        slotId in ['3', '4', '5'];
+    }
+
+    // ------------------------------------------------------------------
+    // /admins/{uid} — Active admin profiles (strictly bound to /adminSlots)
+    // ------------------------------------------------------------------
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && ((isSignedIn() && request.auth.uid == uid) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(uid) &&
+        isEmailVerified() &&
+        isValidAdminUser(incoming(), uid) &&
+        incoming().createdAt == request.time &&
+        incoming().email.lower() == request.auth.token.email.lower() &&
+        request.auth.uid == uid && (
+          // Bootstrapped Primary Admin claiming slot 1
+          (incoming().slot == 1 && incoming().role == 'primary' && isBootstrappedPrimaryEmail()) ||
+          // Pre-invited user claiming their assigned slot (slot 2-5) matching their verified email
+          (exists(/databases/$(database)/documents/adminSlots/$(string(incoming().slot))) &&
+            get(/databases/$(database)/documents/adminSlots/$(string(incoming().slot))).data.assignedEmail.lower() == request.auth.token.email.lower() &&
+            get(/databases/$(database)/documents/adminSlots/$(string(incoming().slot))).data.role == incoming().role)
+        );
+
+      allow update: if isValidAdminUser(incoming(), uid) &&
+        isValidId(uid) &&
+        incoming().uid == existing().uid &&
+        incoming().role == existing().role &&
+        incoming().slot == existing().slot &&
+        incoming().email == existing().email &&
+        incoming().addedBy == existing().addedBy &&
+        incoming().createdAt == existing().createdAt &&
+        isEmailVerified() &&
+        request.auth.uid == uid &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt']);
+
+      // CRITICAL: Primary admins (role == 'primary' or slot 1/2) can NEVER be removed by anyone, including each other.
+      allow delete: if isValidId(uid) &&
+        isPrimaryAdmin() &&
+        existing().role == 'secondary' &&
+        existing().slot in [3, 4, 5];
+    }
+
+    // ------------------------------------------------------------------
+    // /registrations/{regId} — Public exam registration form (PII)
+    // ------------------------------------------------------------------
+    match /registrations/{regId} {
+      allow get: if isValidId(regId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(regId) &&
+        isValidRegistration(incoming()) &&
+        incoming().status == 'pending' &&
+        incoming().createdAt == request.time;
+      allow update: if isValidRegistration(incoming()) &&
+        isValidId(regId) &&
+        isAdmin() &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'packageChoice', 'updatedAt']);
+      allow delete: if isValidId(regId) && isAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // /students/{studentId} — Enrolled student directory (Admin only)
+    // ------------------------------------------------------------------
+    match /students/{studentId} {
+      allow get: if isValidId(studentId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(studentId) &&
+        isAdmin() &&
+        isValidStudent(incoming()) &&
+        incoming().createdAt == request.time;
+      allow update: if isValidStudent(incoming()) &&
+        isValidId(studentId) &&
+        isAdmin() &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'email', 'phone', 'examType', 'state', 'packageName', 'enrollmentStatus', 'updatedAt']);
+      allow delete: if isValidId(studentId) && isAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // /materials/{materialId} — Protected study resources
+    // Login required for students to read; admins manage CRUD
+    // ------------------------------------------------------------------
+    match /materials/{materialId} {
+      allow get: if isValidId(materialId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(materialId) &&
+        isAdmin() &&
+        isValidMaterial(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if isValidMaterial(incoming()) &&
+        isValidId(materialId) &&
+        isAdmin() &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'examType', 'subject', 'category', 'year', 'description', 'fileUrl', 'updatedAt']);
+      allow delete: if isValidId(materialId) && isAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // /testimonies/{testimonyId} — Public student testimonies
+    // ------------------------------------------------------------------
+    match /testimonies/{testimonyId} {
+      allow get: if isValidId(testimonyId);
+      allow list: if true;
+      allow create: if isValidId(testimonyId) &&
+        isAdmin() &&
+        isValidTestimony(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if isValidTestimony(incoming()) &&
+        isValidId(testimonyId) &&
+        isAdmin() &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['studentName', 'examResult', 'examType', 'quote', 'photoURL', 'updatedAt']);
+      allow delete: if isValidId(testimonyId) && isAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // /pricing/{packageId} — Public pricing packages (editable by admins)
+    // ------------------------------------------------------------------
+    match /pricing/{packageId} {
+      allow get: if isValidId(packageId);
+      allow list: if true;
+      allow create, update: if isValidPricing(incoming()) &&
+        isValidId(packageId) &&
+        isAdmin() &&
+        incoming().updatedBy == request.auth.uid;
+      allow delete: if isValidId(packageId) && isAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // /siteConfig/{configId} — Public banners and contact details
+    // ------------------------------------------------------------------
+    match /siteConfig/{configId} {
+      allow get: if isValidId(configId);
+      allow list: if true;
+      allow create, update: if isValidSiteConfig(incoming()) &&
+        isValidId(configId) &&
+        isAdmin() &&
+        incoming().updatedBy == request.auth.uid;
+      allow delete: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // /subsidiaryWaitlist/{entryId} — Nessora Scents & Nessa Stire waitlist
+    // ------------------------------------------------------------------
+    match /subsidiaryWaitlist/{entryId} {
+      allow get: if isValidId(entryId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(entryId) && isValidSubsidiaryWaitlist(incoming());
+      allow delete: if isValidId(entryId) && isAdmin();
+    }
+  }
+}
